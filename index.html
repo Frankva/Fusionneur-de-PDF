@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fusionneur de PDF</title>
+
+  <!-- 1. Pico CSS pour le style "classless" -->
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.classless.min.css">
+
+  <!-- 2. Preact et ses hooks -->
+  <script type="importmap">
+      {
+        "imports": {
+          "preact": "https://esm.sh/preact",
+          "preact/": "https://esm.sh/preact/",
+          "htm/preact": "https://esm.sh/htm/preact?external=preact"
+        }
+      }
+  </script>
+
+  <!-- 3. La bibliothèque de manipulation PDF -->
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+</head>
+
+<body>
+
+  <!-- Le conteneur où notre application Preact sera montée -->
+  <div id="app"></div>
+
+  <!-- Notre code Preact avec HTM -->
+  <!-- On utilise type="module" pour pouvoir importer HTM -->
+  <script type="module">
+    // Importer les fonctions nécessaires de Preact et HTM
+    import {render} from 'preact';
+    import {useState, useEffect} from 'preact/hooks';
+    import {html} from 'htm/preact';
+
+    // Composant Header avec le titre et la description
+    function Header() {
+      return html`
+        <header>
+          <hgroup>
+            <h1>Fusionneur de PDF</h1>
+            <p>Une application pour fusionner des PDF localement.</p>
+          </hgroup>
+        </header>
+      `;
+    }
+
+    // Composant FileSelector pour la sélection des fichiers
+    function FileSelector({onFileChange}) {
+      return html`
+        <fieldset>
+          <label>
+            Sélectionnez les fichiers PDF à fusionner
+            <input
+              type="file"
+              accept=".pdf"
+              multiple
+              onchange=${onFileChange}
+            />
+          </label>
+        </fieldset>
+      `;
+    }
+
+    // Composant FileList pour afficher les fichiers sélectionnés avec réorganisation
+    function FileList({files, onMoveUp, onMoveDown}) {
+      if (files.length === 0) return null;
+
+      return html`
+        <div>
+          <p>Fichiers sélectionnés (${files.length}) :</p>
+          <ul>
+            ${files.map((file, index) => html`
+              <li key=${index}>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                  <span style="flex: 1;">${file.name}</span>
+                  <div style="display: flex; gap: 0.25rem;">
+                    <button
+                      onclick=${() => onMoveUp(index)}
+                      disabled=${index === 0}
+                      title="Monter"
+                      style="padding: 0.25rem 0.5rem; font-size: 0.8rem;"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      onclick=${() => onMoveDown(index)}
+                      disabled=${index === files.length - 1}
+                      title="Descendre"
+                      style="padding: 0.25rem 0.5rem; font-size: 0.8rem;"
+                    >
+                      ↓
+                    </button>
+                  </div>
+                </div>
+              </li>
+            `)}
+          </ul>
+        </div>
+      `;
+    }
+
+    // Composant MergeButton pour le bouton de fusion
+    function MergeButton({onMerge, isMerging, disabled}) {
+      return html`
+        <button
+          onclick=${onMerge}
+          disabled=${disabled}
+          aria-busy=${isMerging}
+        >
+          ${isMerging ? 'Fusion en cours...' : 'Fusionner les PDF'}
+        </button>
+      `;
+    }
+
+    // Composant StatusMessage pour afficher les messages de statut
+    function StatusMessage({status}) {
+      if (!status) return null;
+      return html`<small>${status}</small>`;
+    }
+
+    // Composant DownloadSection pour le téléchargement
+    function DownloadSection({downloadUrl}) {
+      if (!downloadUrl) return null;
+
+      return html`
+        <footer>
+          <a href=${downloadUrl} download="fusion.pdf" role="button">
+            Télécharger le PDF fusionné
+          </a>
+        </footer>
+      `;
+    }
+
+    function App() {
+      // États pour gérer les fichiers, le statut et le résultat
+      const [selectedFiles, setSelectedFiles] = useState([]);
+      const [isMerging, setIsMerging] = useState(false);
+      const [status, setStatus] = useState('');
+      const [downloadUrl, setDownloadUrl] = useState(null);
+
+      // Fonction pour gérer la sélection de fichiers
+      const handleFileChange = (e) => {
+        setSelectedFiles(Array.from(e.target.files));
+        setStatus(''); // Réinitialiser le statut
+        setDownloadUrl(null); // Cacher l'ancien lien de téléchargement
+      };
+
+      // Fonctions pour réorganiser les fichiers
+      const handleMoveUp = (index) => {
+        if (index === 0) return;
+        const newFiles = [...selectedFiles];
+        [newFiles[index - 1], newFiles[index]] = [newFiles[index], newFiles[index - 1]];
+        setSelectedFiles(newFiles);
+      };
+
+      const handleMoveDown = (index) => {
+        if (index === selectedFiles.length - 1) return;
+        const newFiles = [...selectedFiles];
+        [newFiles[index], newFiles[index + 1]] = [newFiles[index + 1], newFiles[index]];
+        setSelectedFiles(newFiles);
+      };
+
+      // Logique principale de fusion (inchangée)
+      const handleMerge = async () => {
+        if (selectedFiles.length < 2) {
+          setStatus('Veuillez sélectionner au moins deux fichiers PDF.');
+          return;
+        }
+
+        setIsMerging(true);
+        setStatus('Fusion en cours, veuillez patienter...');
+        setDownloadUrl(null);
+
+        try {
+          const pdfDocs = [];
+          for (const file of selectedFiles) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdfDoc = await PDFLib.PDFDocument.load(arrayBuffer);
+            pdfDocs.push(pdfDoc);
+          }
+
+          const mergedPdfDoc = await PDFLib.PDFDocument.create();
+
+          for (const pdfDoc of pdfDocs) {
+            const pages = await mergedPdfDoc.copyPages(pdfDoc, pdfDoc.getPageIndices());
+            pages.forEach(page => mergedPdfDoc.addPage(page));
+          }
+
+          const mergedPdfBytes = await mergedPdfDoc.save();
+          const blob = new Blob([mergedPdfBytes], {type: 'application/pdf'});
+          const url = URL.createObjectURL(blob);
+
+          setDownloadUrl(url);
+          setStatus('Fusion terminée avec succès !');
+
+        } catch (error) {
+          console.error('Erreur de fusion :', error);
+          setStatus('Une erreur est survenue. Vérifiez la console pour plus de détails.');
+        } finally {
+          setIsMerging(false);
+        }
+      };
+
+      // Effet pour nettoyer l'URL de l'objet Blob
+      useEffect(() => {
+        return () => {
+          if (downloadUrl) {
+            URL.revokeObjectURL(downloadUrl);
+          }
+        };
+      }, [downloadUrl]);
+
+      // Le rendu de notre interface utilisateur avec les composants
+      return html`
+<main>
+  <article>
+    <section>
+      <${Header} />
+      <${FileSelector} onFileChange=${handleFileChange} />
+      <${FileList}
+        files=${selectedFiles}
+        onMoveUp=${handleMoveUp}
+        onMoveDown=${handleMoveDown}
+      />
+      <${MergeButton}
+        onMerge=${handleMerge}
+        isMerging=${isMerging}
+        disabled=${isMerging || selectedFiles.length < 2}
+      />
+      <${StatusMessage} status=${status} />
+      <${DownloadSection} downloadUrl=${downloadUrl} />
+    </section>
+  </article>
+</main>
+      `;
+    }
+
+    // Monter l'application Preact dans le div #app en utilisant la fonction html de HTM
+    render(html`<${App} />`, document.getElementById("app"));
+  </script>
+</body>
+
+</html>
