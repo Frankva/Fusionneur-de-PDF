@@ -130,10 +130,59 @@
 
       return html`
         <footer>
-          <a href=${downloadUrl} download="fusion.pdf" role="button">
+          <a href=${downloadUrl} download="fusion.pdf">
             Télécharger le PDF fusionné
           </a>
         </footer>
+      `;
+    }
+
+    // Composant ThemeSelector pour choisir le thème
+    function ThemeSelector({currentTheme, onThemeChange}) {
+      return html`
+        <nav>
+          <ul>
+            <li>
+              <a
+                href="#"
+                class=${currentTheme === 'system' ? 'secondary' : ''}
+                onclick=${(e) => {
+          e.preventDefault();
+          onThemeChange('system');
+        }}
+                title="Préférence système"
+              >
+                🌓
+              </a>
+            </li>
+            <li>
+              <a
+                href="#"
+                class=${currentTheme === 'light' ? 'secondary' : ''}
+                onclick=${(e) => {
+          e.preventDefault();
+          onThemeChange('light');
+        }}
+                title="Thème clair"
+              >
+                ☀️
+              </a>
+            </li>
+            <li>
+              <a
+                href="#"
+                class=${currentTheme === 'dark' ? 'secondary' : ''}
+                onclick=${(e) => {
+          e.preventDefault();
+          onThemeChange('dark');
+        }}
+                title="Thème sombre"
+              >
+                🌙
+              </a>
+            </li>
+          </ul>
+        </nav>
       `;
     }
 
@@ -143,6 +192,7 @@
       const [isMerging, setIsMerging] = useState(false);
       const [status, setStatus] = useState('');
       const [downloadUrl, setDownloadUrl] = useState(null);
+      const [theme, setTheme] = useState('system');
 
       // Fonction pour gérer la sélection de fichiers
       const handleFileChange = (e) => {
@@ -164,6 +214,18 @@
         const newFiles = [...selectedFiles];
         [newFiles[index], newFiles[index + 1]] = [newFiles[index + 1], newFiles[index]];
         setSelectedFiles(newFiles);
+      };
+
+      // Fonction pour gérer le changement de thème
+      const handleThemeChange = (newTheme) => {
+        setTheme(newTheme);
+        localStorage.setItem('theme', newTheme);
+
+        if (newTheme === 'system') {
+          document.documentElement.removeAttribute('data-theme');
+        } else {
+          document.documentElement.setAttribute('data-theme', newTheme);
+        }
       };
 
       // Logique principale de fusion (inchangée)
@@ -216,12 +278,25 @@
         };
       }, [downloadUrl]);
 
+      // Effet pour initialiser le thème depuis localStorage
+      useEffect(() => {
+        const savedTheme = localStorage.getItem('theme') || 'system';
+        setTheme(savedTheme);
+
+        if (savedTheme === 'system') {
+          document.documentElement.removeAttribute('data-theme');
+        } else {
+          document.documentElement.setAttribute('data-theme', savedTheme);
+        }
+      }, []);
+
       // Le rendu de notre interface utilisateur avec les composants
       return html`
 <main>
   <article>
     <section>
       <${Header} />
+      <${ThemeSelector} currentTheme=${theme} onThemeChange=${handleThemeChange} />
       <${FileSelector} onFileChange=${handleFileChange} />
       <${FileList}
         files=${selectedFiles}
